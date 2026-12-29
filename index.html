@@ -4,7 +4,7 @@
 <meta name="robots" content="noindex, nofollow">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>帰宅ムンベース / engine v33（ヘッダーフェード調整）</title>
+<title>帰宅ムンベース / engine v34（バックグラウンド再生対応）</title>
 <style>
   :root{
     --bg:#0b0d10; --fg:#cfd6dd; --dim:#6a737d; --line:#1b2026;
@@ -127,7 +127,7 @@
 <div id="app" aria-hidden="true">
   <header>
     <h1>メニュー</h1>
-    <div class="sub">engine v33 — 自律セッション / 広角音像・雨の窓</div>
+    <div class="sub">engine v34 — 自律セッション / 広角音像・雨の窓</div>
   </header>
   <div id="err"></div>
   <div id="perfBox">
@@ -1993,16 +1993,71 @@ function sampleStability(){
   DIAG.lastStep=S.step;
   const guarded=Object.values(S.errs||{}).reduce((n,x)=>n+x.n,0);
   const wires=DIAG.monitor?'残存推計 '+DIAG.left+' / 累計接続 '+DIAG.made:'配線計測オフ';
-  const line='経過 '+elapsed+'秒 / '+S.trackNo+'曲目 '+S.barInTrack+'小節\n配線解放 '+DIAG.fix+' / '+wires+'\n発振器解放 '+DIAG.cleanup+' / 解放失敗 '+DIAG.fixErr+'\n演奏 '+(stalled?'停止の疑い（15秒間ステップ不変）':'進行中')+' / audio '+ctx+' / transport '+transport+'\n保護内エラー '+guarded+' / 非同期エラー '+DIAG.errors+(DIAG.lastError?'\n最新エラー: '+DIAG.lastError:'');
+  const line='経過 '+elapsed+'秒 / '+S.trackNo+'曲目 '+S.barInTrack+'小節\n配線解放 '+DIAG.fix+' / '+wires+'\n発振器解放 '+DIAG.cleanup+' / 解放失敗 '+DIAG.fixErr+'\n演奏 '+(stalled?'停止の疑い（15秒間ステップ不変）':'進行中')+' / audio '+ctx+' / transport '+transport+' / session '+audioSessionStatus+'\n保護内エラー '+guarded+' / 非同期エラー '+DIAG.errors+(DIAG.lastError?'\n最新エラー: '+DIAG.lastError:'');
   DIAG.lastReport=line;
   $('diagStatus').textContent=line;
   if(DIAG.monitor||stalled||DIAG.errors)console.info('[Home’n’Bass 診断]',line);
 }
 
+/* v34: declare music playback to iOS Safari, and provide OS media controls.
+   No silent audio, microphone or simulated user interaction. WebKit may still
+   suspend the audio context/scheduler depending on OS and device. */
+let audioSessionStatus='非対応';
+function configurePlaybackSession(){
+  try{
+    const session=navigator.audioSession;
+    if(session){session.type='playback';audioSessionStatus=session.type;}
+  }catch(e){audioSessionStatus='設定不可';}
+}
+function setMediaPlaybackState(state){
+  try{if(navigator.mediaSession)navigator.mediaSession.playbackState=state;}catch(e){}
+}
+function configureMediaSession(){
+  try{
+    const ms=navigator.mediaSession;if(!ms)return;
+    if(typeof MediaMetadata!=='undefined')ms.metadata=new MediaMetadata({
+      title:'帰宅ムンベース / Home’n’Bass',artist:'ENZO / IDIOLECT',
+      album:'Generative Drum & Bass'
+    });
+    const actions={
+      play:()=>{if(typeof Tone==='undefined'||S.starting)return;if(S.running)void resumeForegroundAudio(true);else void start();},
+      pause:()=>{if(S.running)stop();},
+      stop:()=>{if(S.running)stop();},
+      nexttrack:()=>{if(S.running)guard('曲切替',redraw);}
+    };
+    for(const [action,fn] of Object.entries(actions)){
+      try{ms.setActionHandler(action,fn);}catch(e){}
+    }
+    setMediaPlaybackState(S.running?'playing':'none');
+  }catch(e){}
+}
+let foregroundResumePending=false;
+async function resumeForegroundAudio(explicit=false){
+  if((document.hidden&&!explicit)||!S.running||!S.started||foregroundResumePending)return;
+  try{
+    const session=navigator.audioSession;
+    if(session&&session.state==='interrupted')return;
+    const ctx=Tone.getContext().rawContext;
+    if(!ctx||ctx.state==='running'||ctx.state==='closed')return;
+    foregroundResumePending=true;
+    configurePlaybackSession();
+    await Tone.start();
+    setMediaPlaybackState("playing");
+  }catch(e){console.warn('[Home’n’Bass] オーディオ再開待ち',e);}
+  finally{foregroundResumePending=false;}
+}
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)void resumeForegroundAudio();});
+window.addEventListener('pageshow',()=>{void resumeForegroundAudio();});
+try{navigator.audioSession?.addEventListener('statechange',()=>{
+  if(!document.hidden&&navigator.audioSession.state!=='interrupted')void resumeForegroundAudio();
+});}catch(e){}
+configurePlaybackSession();
+
 async function start(){
   if(S.starting||S.running)return;
   S.starting=true;btnPlay.disabled=true;
   try{
+    configurePlaybackSession();
     initStability();
     await Tone.start();
     if(!S.started){
@@ -2017,6 +2072,7 @@ async function start(){
     }
     Tone.getTransport().start();
     S.running=true;
+    setMediaPlaybackState("playing");
     DIAG.startedAt=performance.now(); DIAG.lastStep=null;
     document.body.classList.add("nav-playing");
     btnPlay.disabled=true; btnRedraw.disabled=false; btnStop.disabled=false;
@@ -2028,6 +2084,7 @@ async function start(){
     $('err').style.color='#d97a7a';
     $('err').textContent='起動でコケた: '+e.message;
     document.getElementById('navStatus').textContent='起動失敗: '+e.message;
+    setMediaPlaybackState("paused");
     btnPlay.disabled=false;S.starting=false;
   }
 }
@@ -2052,6 +2109,7 @@ function stop(){
   for(const k in A.upper) A.upper[k].releaseAll(now);
   S.held=[];
   S.running=false;
+  setMediaPlaybackState("paused");
   DIAG.lastStep=null; $('diagStatus').textContent=(DIAG.lastReport||'診断データなし')+'\n停止中';
   document.body.classList.remove("nav-playing","nav-peek");
   btnPlay.disabled=false; btnRedraw.disabled=true; btnStop.disabled=true;
@@ -2199,6 +2257,7 @@ $('err').style.display='block';
 $('err').style.color='#5c6670';
 $('err').textContent='Tone.js を読み込み中…';
 loadTone().then(()=>{
+  configureMediaSession();
   btnPlay.disabled=false;
   $('err').style.display='none';
   document.getElementById('navStatus').textContent='';
