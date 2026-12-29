@@ -4,7 +4,7 @@
 <meta name="robots" content="noindex, nofollow">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>帰宅ムンベース / engine v37（シードUI・フェード調整）</title>
+<title>帰宅ムンベース / engine v38（シードUI文字調整）</title>
 <style>
   :root{
     --bg:#0b0d10; --fg:#cfd6dd; --dim:#6a737d; --line:#1b2026;
@@ -119,7 +119,9 @@
   #seedControls button,#seedControls a{display:flex;align-items:center;justify-content:center;white-space:nowrap;cursor:pointer}
   #seedControls button:hover:not(:disabled),#seedControls a:hover{border-color:#fff;color:#fff}
   #seedControls button:disabled{opacity:.35;cursor:default}
-  #seedControls input{width:100%;background:#090c11b0;color:#fff;font-size:16px}
+  #seedControls input{width:100%;background:#090c11b0;color:#fff;font-size:inherit}
+  #seedControls input::placeholder{font-size:11px;color:#aeb7c0;opacity:1}
+  @media(hover:none) and (pointer:coarse){#seedControls input{font-size:16px}}
   #seedControls .seedform{margin-top:6px}
   #seedStatus{margin-top:4px;color:#b6c4ce;overflow-wrap:anywhere}
   #seedStatus:empty{display:none}
@@ -160,7 +162,7 @@
 <div id="app" aria-hidden="true">
   <header>
     <h1>メニュー</h1>
-    <div class="sub">engine v37 — 自律セッション / 広角音像・雨の窓</div>
+    <div class="sub">engine v38 — 自律セッション / 広角音像・雨の窓</div>
   </header>
   <div id="err"></div>
   <div id="perfBox">
