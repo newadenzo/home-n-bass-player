@@ -4,7 +4,7 @@
 <meta name="robots" content="noindex, nofollow">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>帰宅ムンベース / engine v34（バックグラウンド再生対応）</title>
+<title>帰宅ムンベース / engine v35（車内リスニング・ミックス）</title>
 <style>
   :root{
     --bg:#0b0d10; --fg:#cfd6dd; --dim:#6a737d; --line:#1b2026;
@@ -127,7 +127,7 @@
 <div id="app" aria-hidden="true">
   <header>
     <h1>メニュー</h1>
-    <div class="sub">engine v34 — 自律セッション / 広角音像・雨の窓</div>
+    <div class="sub">engine v35 — 自律セッション / 広角音像・雨の窓</div>
   </header>
   <div id="err"></div>
   <div id="perfBox">
@@ -1070,9 +1070,9 @@ const MIXN={
   snare:{room:0.22, drum:true, dub:{thin:0,fb:0.42,hi:1.6,fbHi:0.76,last:0.55,win:0.10}, echo:{lp:1600,hp:300,wet:0.55}},
   hat:{room:0.08, drum:true}, ride:{room:0.20, drum:true}, crash:{room:0.40, drum:true},          // ドラムは常に掛かるディレイなし
   pad:{room:1.16, veil:0.24, swirl:{kind:'phaser',rate:0.023,lo:260,hi:1100,wet:0.25,breath:73}, wide:true, spin:0.43, tint:{f:3200,c:480,vp:23.3,tp:37.1,vol:0.07}, ride:true, cut:0},
-  rhodes:{room:0.27, veil:0.20, swirl:{kind:'chorus',rate:0.29,lo:11,hi:15,wet:0.48,breath:37}, tint:{f:5300,c:650,vp:15.1,tp:22.7,vol:0.10},
+  rhodes:{room:0.22, veil:0.15, swirl:{kind:'chorus',rate:0.29,lo:11,hi:15,wet:0.38,breath:37}, tint:{f:5300,c:650,vp:15.1,tp:22.7,vol:0.10},
           dub:{thin:0.3,fb:0.45,hi:1.6,fbHi:0.80,last:0.45,win:0.30}, echo:{lp:1500,hp:260,wet:0.6}, ride:true, cut:0.14},
-  vibes:{room:0.34, veil:0.27, swirl:{kind:'tape',rate:0.47,lo:6,hi:9}, tint:{f:6400,c:700,vp:11.9,tp:13.3,vol:0.09},
+  vibes:{room:0.28, veil:0.20, swirl:{kind:'tape',rate:0.47,lo:6,hi:9}, tint:{f:6400,c:700,vp:11.9,tp:13.3,vol:0.09},
           dub:{thin:0.4,fb:0.40,hi:1.8,fbHi:0.74,last:0.75,win:0.50}, echo:{lp:1200,hp:400,wet:0.5}, ride:true, cut:0.10},
   strings:{room:1.10, veil:0.25, swirl:{kind:'phaser',rate:0.11,lo:330,hi:1900,wet:0.40,breath:53}, wide:true, spin:-0.55, tint:{f:10000,c:900,vp:19.9,tp:29.9,vol:0.13}, ride:true, cut:0}
 };
@@ -1234,7 +1234,11 @@ async function buildAudio(){
   function bus(name,vol){
     const o=MIXN[name]||{}, gT=new Tone.Gain(1), v=new Tone.Volume(vol), inp=g(1);
     gT.connect(v); v.connect(inp);
-    let x=inp; if(o.swirl) x=swirl(o.swirl.kind,x,o.swirl);
+    let x=inp;
+    /* v35 車内での可聴性：金物の刺さりを抑え、刻み・フレーズの芯を出す。 */
+    if(name==='hat'){const tame=bq('highshelf',8500,0,-2.5); x.connect(tame); x=tame;}
+    if(name==='rhodes'||name==='vibes'){const presence=bq('peaking',name==='rhodes'?1450:1850,0.8,2); x.connect(presence); x=presence;}
+    if(o.swirl) x=swirl(o.swirl.kind,x,o.swirl);
     const tint=bq('lowpass',o.tint?o.tint.f:20000,0.3); x.connect(tint); x=tint;
     /* 広げる：300Hz以下を整理したうえで、左右の到達時間・位相を分離する。
        サイドだけに頼らずMも残す。大きなパン移動で幅を狭めない。 */
@@ -1257,16 +1261,16 @@ async function buildAudio(){
 
   const kickBus  = bus('kick',-5);
   const snareBus = bus('snare',-10);
-  const hatBus   = bus('hat',-19);
-  const rideBus  = bus('ride',-24);
-  const crashBus = bus('crash',-24);
+  const hatBus   = bus('hat',-24);
+  const rideBus  = bus('ride',-26);
+  const crashBus = bus('crash',-26);
   const bassBus  = bus('bass',-7);
   const bassUpBus= bus('bassUp',-15);   // 根音を普通のスピーカーでも聴こえるようにする1オクターブ上
   /* 和音のパートはハットより上に置く（1音あたりキック比でだいたい −14〜−16dB） */
-  const padBus   = bus('pad',-10.5);
-  const rhoBus   = bus('rhodes',-13);
-  const vibBus   = bus('vibes',-12);
-  const strBus   = bus('strings',-13);
+  const padBus   = bus('pad',-11.5);
+  const rhoBus   = bus('rhodes',-9);
+  const vibBus   = bus('vibes',-8);
+  const strBus   = bus('strings',-14);
 
   const kick = new Tone.MembraneSynth({
     pitchDecay:0.03, octaves:5, oscillator:{type:'sine'},
@@ -1381,7 +1385,7 @@ async function buildAudio(){
       if(kind==='stutter'){
         const live=TAPN.filter(nm=>NX.on[nm]); if(!from||live.indexOf(from)<0){ if(!live.length) return; from=live[Math.floor(r()*live.length)]; }
         const w=SX*[0.5,1,2/3,1.5,2][Math.floor(r()*5)], shape=Math.floor(r()*4), n=3+Math.floor(r()*(W?9:6)), SC=p=>(p.cancelScheduledValues(t),p); let at=t+w;
-        const lv={snare:0.9,hat:1.1,rhodes:1.1,vibes:1.1,pad:1.0,strings:1.0}[from]*power*0.85;
+        const lv={snare:0.9,hat:0.8,rhodes:1.1,vibes:1.1,pad:1.0,strings:1.0}[from]*power*0.85;
         SC(C.d.delayTime).setValueAtTime(w,t); cpan.pan.setValueAtTime(pan,t);
         SC(C.tap[from]).setTargetAtTime(1,t,0.001); C.tap[from].setTargetAtTime(0,t+w-0.004,0.001);
         SC(C.loop.gain).setTargetAtTime(0.96,t+w*0.6,0.002); SC(C.out.gain).setTargetAtTime(lv,at,0.0015);
@@ -1486,8 +1490,8 @@ function hitSnare(t,v){
   A.snareB.triggerAttackRelease(A._snareBody,'32n',t,v*0.55);
 }
 function hitHat(t,v,open){
-  A.hatN.envelope.decay = open ? 0.26 : A._hatDecay;
-  A.hatN.triggerAttackRelease(open?0.3:0.08,t,v);
+  A.hatN.envelope.decay = open ? 0.20 : A._hatDecay;
+  A.hatN.triggerAttackRelease(open?0.24:0.08,t,v);
 }
 /* MetalSynth は Instrument を継いどるんで (音程, 長さ, 時刻, 強さ) の順 */
 function hitRide(t,v){ A.ride.triggerAttackRelease(A._rideFreq,0.5,t,v); }
