@@ -4,7 +4,7 @@
 <meta name="robots" content="noindex, nofollow">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>帰宅ムンベース / engine v36（即興演奏家・お土産）</title>
+<title>帰宅ムンベース / engine v37（シードUI・フェード調整）</title>
 <style>
   :root{
     --bg:#0b0d10; --fg:#cfd6dd; --dim:#6a737d; --line:#1b2026;
@@ -108,17 +108,26 @@
   @media(max-width:640px){#app{padding:24px 12px 40px}.rows{grid-template-columns:6em 1fr;gap:5px 8px}#waveMark{width:88vw;height:min(35vh,250px)}#topbar{column-gap:16px;row-gap:5px;padding:13px 14px 12px}#topbar::after{left:14px;right:14px}#topbar h1{font-size:23px;line-height:40px}#controls{gap:13px}#controls button{font-size:12px;min-height:32px}#navStatus{margin-top:0}}
   @media(max-width:520px){#topbar{grid-template-columns:minmax(0,1fr) auto}#topbar h1{grid-column:1;grid-row:1}#topbar #consoleToggle{grid-column:2;grid-row:1}#controls{grid-column:1/-1;grid-row:2}#navStatus{grid-row:3}}
 
-  #seedPanel{position:fixed;right:23px;bottom:max(18px,env(safe-area-inset-bottom));z-index:4;width:min(315px,calc(100vw - 45px));color:#dce4eb;text-shadow:0 2px 9px #000;font-size:11px;letter-spacing:.04em}
-  #seedPanel .seedrow{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
-  #seedPanel .seedhead{justify-content:space-between;border-bottom:1px solid #ffffff55;padding-bottom:5px;margin-bottom:5px}
-  #seedPanel #seedValue{font:12px ui-monospace,monospace;overflow-wrap:anywhere;user-select:all}
-  #seedPanel button,#seedPanel a{background:#0b0d10a0;color:#dce4eb;border:1px solid #ffffff44;border-radius:0;font:inherit;padding:6px 9px;min-height:30px;text-decoration:none;cursor:pointer}
-  #seedPanel button:disabled{opacity:.35;cursor:default}
-  #seedPanel input{flex:1;min-width:0;max-width:100%;background:#090c11b0;border:1px solid #ffffff44;color:#fff;padding:7px 8px;border-radius:0;font:inherit;font-size:16px}
-  #seedPanel .seedform{margin-top:6px;flex-wrap:nowrap}
-  #seedStatus{min-height:1.25em;margin-top:4px;color:#b6c4ce;overflow-wrap:anywhere}
-  #seedPanel a[hidden]{display:none}
+  #seedPanel{position:fixed;right:23px;bottom:max(18px,env(safe-area-inset-bottom));z-index:4;width:min(285px,calc(100vw - 45px));color:#dce4eb;text-shadow:0 2px 9px #000;font-size:11px;letter-spacing:.04em;text-align:right}
+  #seedToggle{appearance:none;border:0;background:none;color:inherit;text-shadow:inherit;font:12px ui-monospace,monospace;letter-spacing:.04em;padding:6px 0 6px 12px;cursor:pointer;max-width:100%;overflow-wrap:anywhere}
+  #seedValue{user-select:text}
+  #seedControls{position:absolute;right:0;bottom:100%;width:100%;padding-bottom:9px;box-sizing:border-box;text-align:left;opacity:0;visibility:hidden;pointer-events:none;transition:opacity 1.15s ease,visibility 0s linear 1.15s}
+  #seedPanel.seed-open #seedControls{opacity:1;visibility:visible;pointer-events:auto;transition:opacity 1.15s ease,visibility 0s}
+  #seedControls .seedrow{display:grid;grid-template-columns:minmax(0,1fr) 92px;align-items:stretch;gap:6px}
+  #seedControls .seedhead{display:flex;justify-content:space-between;align-items:baseline;border-bottom:1px solid #ffffff55;padding-bottom:5px;margin-bottom:6px}
+  #seedControls button,#seedControls input,#seedControls a{box-sizing:border-box;height:32px;min-height:32px;min-width:0;margin:0;border:1px solid #ffffff44;border-radius:0;background:#0b0d10a0;color:#dce4eb;font:inherit;text-decoration:none;padding:0 9px;line-height:normal}
+  #seedControls button,#seedControls a{display:flex;align-items:center;justify-content:center;white-space:nowrap;cursor:pointer}
+  #seedControls button:hover:not(:disabled),#seedControls a:hover{border-color:#fff;color:#fff}
+  #seedControls button:disabled{opacity:.35;cursor:default}
+  #seedControls input{width:100%;background:#090c11b0;color:#fff;font-size:16px}
+  #seedControls .seedform{margin-top:6px}
+  #seedStatus{margin-top:4px;color:#b6c4ce;overflow-wrap:anywhere}
+  #seedStatus:empty{display:none}
+  #seedControls a{margin-top:6px}
+  #seedControls a[hidden]{display:none}
   @media(max-width:640px){#seedPanel{right:14px;bottom:calc(max(14px,env(safe-area-inset-bottom)) + 26px);width:min(275px,calc(100vw - 28px))}}
+  @media(prefers-reduced-motion:reduce){#seedControls,#seedPanel.seed-open #seedControls{transition:none}}
+
 
 </style>
 </head>
@@ -139,16 +148,19 @@
 <footer id="artistCredit"><span class="artist">ENZO</span><span>／</span><span>IDIOLECT</span></footer>
 
 <section id="seedPanel" aria-label="シードとお土産">
-  <div class="seedrow seedhead"><span>SEED</span><span id="seedSolo"></span></div>
-  <div class="seedrow"><span id="seedValue">—</span><button id="seedCopy" disabled>コピー</button><button id="seedGift" disabled>お土産 ↓</button></div>
-  <form class="seedrow seedform" id="seedForm"><input id="seedInput" type="text" autocomplete="off" spellcheck="false" autocapitalize="off" placeholder="シード値を入力" aria-label="シード値"><button type="submit" id="seedReplay" disabled>再演</button></form>
-  <div id="seedStatus" role="status"></div><a id="giftDownload" hidden>MP3を保存 ↓</a>
+  <button id="seedToggle" type="button" aria-label="シード操作を開く" aria-controls="seedControls" aria-expanded="false"><span id="seedValue">—</span></button>
+  <div id="seedControls">
+    <div class="seedrow seedhead"><span>SEED</span><span id="seedSolo"></span></div>
+    <div class="seedrow"><button id="seedCopy" disabled>コピー</button><button id="seedGift" disabled>お土産 ↓</button></div>
+    <form class="seedrow seedform" id="seedForm"><input id="seedInput" type="text" autocomplete="off" spellcheck="false" autocapitalize="off" placeholder="シード値を入力" aria-label="シード値"><button type="submit" id="seedReplay" disabled>再演</button></form>
+    <div id="seedStatus" role="status"></div><a id="giftDownload" hidden>MP3を保存 ↓</a>
+  </div>
 </section>
 
 <div id="app" aria-hidden="true">
   <header>
     <h1>メニュー</h1>
-    <div class="sub">engine v36 — 自律セッション / 広角音像・雨の窓</div>
+    <div class="sub">engine v37 — 自律セッション / 広角音像・雨の窓</div>
   </header>
   <div id="err"></div>
   <div id="perfBox">
@@ -2404,6 +2416,49 @@ seekCv.addEventListener('pointerleave',()=>{ if(!seekDrag) hoverBar=null; });
    in a Worker; iOS can use the resulting explicit download link. */
 let giftFrame=null,giftURL=null,giftTimer=null,giftJob=null;
 const giftStatus=$('seedStatus');
+/* v37: show just the seed at rest. Mouse hover, keyboard and touch reveal
+   the very same controls; touch peeks expire without disturbing text entry. */
+const seedPanel=$('seedPanel'),seedToggle=$('seedToggle');
+let seedHover=false,seedPeek=false,seedPeekTimer=0;
+function seedFocused(){
+  const el=document.activeElement;
+  return !!el&&seedPanel.contains(el)&&(el.matches(':focus-visible')||el===$('seedInput'));
+}
+function syncSeedPanel(){
+  const open=seedHover||seedPeek||seedFocused();
+  seedPanel.classList.toggle('seed-open',open);
+  seedToggle.setAttribute('aria-expanded',String(open));
+  seedToggle.setAttribute('aria-label',open?'シード操作を閉じる':'シード操作を開く');
+}
+function seedPeekFor(){
+  seedPeek=true;clearTimeout(seedPeekTimer);
+  seedPeekTimer=setTimeout(()=>{seedPeek=false;syncSeedPanel();},5500);
+  syncSeedPanel();
+}
+seedPanel.addEventListener('pointerenter',e=>{
+  if(e.pointerType==='mouse'||e.pointerType==='pen'){seedHover=true;syncSeedPanel();}
+});
+seedPanel.addEventListener('pointerleave',e=>{
+  if(e.pointerType==='mouse'||e.pointerType==='pen'){seedHover=false;syncSeedPanel();}
+});
+seedToggle.addEventListener('click',e=>{
+  if(seedPeek&&!seedHover){seedPeek=false;clearTimeout(seedPeekTimer);seedToggle.blur();syncSeedPanel();}
+  else if(!seedHover)seedPeekFor();
+});
+seedPanel.addEventListener('pointerdown',e=>{
+  if(e.pointerType==='touch'&&e.target!==seedToggle&&!seedToggle.contains(e.target))seedPeekFor();
+});
+seedPanel.addEventListener('focusin',syncSeedPanel);
+seedPanel.addEventListener('focusout',()=>requestAnimationFrame(syncSeedPanel));
+document.addEventListener('pointerdown',e=>{
+  if(!seedPanel.contains(e.target)){
+    seedPeek=false;clearTimeout(seedPeekTimer);if(seedPanel.contains(document.activeElement))document.activeElement.blur();syncSeedPanel();
+  }
+});
+seedPanel.addEventListener('keydown',e=>{
+  if(e.key==='Escape'){seedPeek=false;clearTimeout(seedPeekTimer);document.activeElement?.blur();syncSeedPanel();}
+});
+
 function updateSeed36(){
   const t=S.track;if(!t)return;
   $('seedValue').textContent=t.code;
