@@ -2249,7 +2249,7 @@ function redraw(){
   if(!S.started)return;
   const carry=currentCarry();
   S.pendingRecipe=recipe36((Math.random()*4294967296)>>>0,rint(S.night.rng,0,11),carry);
-  $('seedStatus').textContent='次の小節から切替';
+  if(!giftJob)$('seedStatus').textContent='次の小節から切替';
 }
 
 function stop(){
@@ -2412,13 +2412,13 @@ function updateSeed36(){
 }
 $('seedCopy').addEventListener('click',async()=>{
   if(!S.track)return;
-  try{await navigator.clipboard.writeText(S.track.code);giftStatus.textContent='シードをコピーしたで';}
-  catch(e){$('seedInput').value=S.track.code;$('seedInput').select();giftStatus.textContent='シードを選択したで';}
+  try{await navigator.clipboard.writeText(S.track.code);if(!giftJob)giftStatus.textContent='シードをコピーしたで';}
+  catch(e){$('seedInput').value=S.track.code;$('seedInput').select();if(!giftJob)giftStatus.textContent='シードを選択したで';}
 });
 $('seedForm').addEventListener('submit',async e=>{
   e.preventDefault();
   try{const rec=decodeSeed36($('seedInput').value);S.pendingRecipe=rec;
-    giftStatus.textContent='次の小節から再演';
+    if(!giftJob)giftStatus.textContent='次の小節から再演';
     if(!S.running)await start();
   }catch(e){giftStatus.textContent=e.message;}
 });
@@ -2499,7 +2499,13 @@ async function exportTrack36(job){
     await buildAudio();
     S.started=true;S.running=true;
     ctx.transport.bpm.value=170;
-    ctx.transport.scheduleRepeat(time=>{if(S.step<track.bars*SPB)onStep(time);},'16n',0,duration);
+    ctx.transport.scheduleRepeat(time=>{
+      if(S.step>=track.bars*SPB)return;
+      onStep(time);
+      if(S.step%(16*SPB)===0||S.step===track.bars*SPB){
+        exportMessage36('status',{text:S.step===track.bars*SPB?'音声を合成中…':'演奏を組み立て中 '+Math.floor(100*S.step/(track.bars*SPB))+'%'});
+      }
+    },'16n',0,duration);
     ctx.transport.start(.10);
     const rendered=await ctx.render();
     S.running=false;
