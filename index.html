@@ -4,7 +4,7 @@
 <meta name="robots" content="noindex, nofollow">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>帰宅ムンベース / engine v38（シードUI文字調整）</title>
+<title>帰宅ムンベース / engine v39（マスター音圧調整）</title>
 <style>
   :root{
     --bg:#0b0d10; --fg:#cfd6dd; --dim:#6a737d; --line:#1b2026;
@@ -162,7 +162,7 @@
 <div id="app" aria-hidden="true">
   <header>
     <h1>メニュー</h1>
-    <div class="sub">engine v38 — 自律セッション / 広角音像・雨の窓</div>
+    <div class="sub">engine v39 — 自律セッション / 広角音像・雨の窓</div>
   </header>
   <div id="err"></div>
   <div id="perfBox">
@@ -173,6 +173,7 @@
     <label>映像 <select id="visualQuality"><option value="standard">標準</option><option value="low">軽量</option><option value="off">停止</option></select></label>
   </div>
   <div id="perfStatus">音響モードは初回再生前に選択。変更する場合はページを再読み込み。</div>
+  <div id="masterStatus" class="hint" aria-live="off" style="font-variant-numeric:tabular-nums;margin:-9px 0 14px">マスター：＋7.96dB メイクアップ／サンプルピーク上限 −1.21dBFS</div>
   <div class="panel">
     <h2>長時間再生・安定性診断</h2>
     <div id="stabilityOptions">
@@ -1291,9 +1292,12 @@ async function buildAudio(){
   /* 出口：まとめ → 30Hz下を切る → 上を少し下げる → ごく軽い歪み → のり → 天井 */
   const sum=g(0.5), dip=g(1), hp=bq('highpass',30,0), shelf=bq('highshelf',4200,0,-3), warm=shaper(x=>Math.tanh(x*1.25)/1.25);
   const glue=c.createDynamicsCompressor(); glue.threshold.value=-16; glue.knee.value=12; glue.ratio.value=1.7; glue.attack.value=0.03; glue.release.value=0.35;
-  const top=shaper(x=>{ const cc=0.84,k=0.55,a=Math.abs(x); return Math.sign(x)*(a<k?a:k+(cc-k)*Math.tanh((a-k)/(cc-k))); });
-  const outG=g(1.1);
-  sum.connect(dip); dip.connect(hp); hp.connect(shelf); shelf.connect(warm); warm.out.connect(glue); glue.connect(top); top.out.connect(outG); outG.connect(c.destination);
+  /* v39: add makeup AFTER glue, BEFORE the final soft ceiling. Keep mix, EQ and glue unchanged.
+     +7.96 dB makeup, nominal +7.13 dB vs v38 below the knee. Sample ceiling 0.87 (-1.21 dBFS). */
+  const makeup=g(2.5);
+  const top=shaper(x=>{ const cc=0.87,k=0.55,a=Math.abs(x); return Math.sign(x)*(a<k?a:k+(cc-k)*Math.tanh((a-k)/(cc-k))); });
+  const outG=g(1);
+  sum.connect(dip); dip.connect(hp); hp.connect(shelf); shelf.connect(warm); warm.out.connect(glue); glue.connect(makeup); makeup.connect(top); top.out.connect(outG); outG.connect(c.destination);
   /* 全体のディレイ：低いとこは通さん。送るパートだけ */
   const veilIn=g(1); let veilD=null;
   { const i=bq('highpass',380,-3), l=c.createDelay(2), r=c.createDelay(2), lp=bq('lowpass',2400,-3), fb=g(0.46), mg=c.createChannelMerger(2), vg=g(0.20);
@@ -1335,7 +1339,14 @@ async function buildAudio(){
   /* テープのヨレ。全部のディレイで同じテープを使い回す */
   const wow=[g(1),g(1)]; lfo(0.5,0.0011,wow[0]); lfo(0.6,0.0011,wow[1]);      // 揺れ(±1.1ms)だけが遅れの長さに足される
   const mIn=c.createAnalyser(), mOut=c.createAnalyser(); mIn.fftSize=mOut.fftSize=2048; shelf.connect(mIn); glue.connect(mOut);   // 出口の手前と天井の手前の音量（確かめ用）
-  NX={parts:{}, SX, mIn, mOut, roomMix, damp:damp.frequency, veil:veilD,wideReturn};
+  // Diagnostic only: stereo samples after glue and at the actual destination feed.
+  // No extra metering nodes in the offline MP3 renderer.
+  let masterMeter=null;
+  if(!EXPORT36){
+    const sf=source=>{const split=c.createChannelSplitter(2);source.connect(split);return [0,1].map(i=>{const a=c.createAnalyser();a.fftSize=4096;split.connect(a,i);return {a,data:new Float32Array(a.fftSize)};});};
+    masterMeter={pre:sf(glue),post:sf(outG),peak:0,oldPeak:0,frames:0,newEnergy:0,oldEnergy:0};
+  }
+  NX={parts:{}, SX, mIn, mOut, roomMix, damp:damp.frequency, veil:veilD,wideReturn,masterMeter};
   /* 揺らぐエフェクト（chorus / phaser / tape）。掛かりの深さは breath 秒で行き来する */
   function swirl(kind,inp,o){
     const out=g(1);
@@ -2035,6 +2046,18 @@ perfFlare.addEventListener('change',()=>{PERF.flare=perfFlare.checked});
 const widthMode=$('widthMode');
 widthMode.addEventListener('change',()=>{PERF.width=widthMode.value;if(NX&&S.started)applyWidthMode(Tone.now());});
 let lastPaint=0,lastPerf=0;
+function sampleMaster39(){
+  const m=NX?.masterMeter;if(!m||!S.running)return;
+  let oldEnergy=0,newEnergy=0,op=0,np=0,n=0;
+  const oldTop=x=>{const a=Math.abs(x);return 1.1*Math.sign(x)*(a<.55?a:.55+.29*Math.tanh((a-.55)/.29));};
+  for(let ch=0;ch<2;ch++){
+    const pre=m.pre[ch],post=m.post[ch];pre.a.getFloatTimeDomainData(pre.data);post.a.getFloatTimeDomainData(post.data);
+    for(let i=0;i<pre.data.length;i++){const x=oldTop(pre.data[i]),y=post.data[i];oldEnergy+=x*x;newEnergy+=y*y;op=Math.max(op,Math.abs(x));np=Math.max(np,Math.abs(y));n++;}
+  }
+  m.oldEnergy+=oldEnergy;m.newEnergy+=newEnergy;m.frames+=n;m.oldPeak=Math.max(m.oldPeak,op);m.peak=Math.max(m.peak,np);
+  const db=x=>20*Math.log10(Math.max(x,1e-8));const prev=db(Math.sqrt(m.oldEnergy/m.frames)),next=db(Math.sqrt(m.newEnergy/m.frames));
+  setText($('masterStatus'),'マスター（観測窓RMS／旧版は同じ信号から推計） '+prev.toFixed(1)+' → '+next.toFixed(1)+' dBFS ／ 差 '+(next-prev).toFixed(1)+' dB ／ 観測サンプルピーク '+db(m.peak).toFixed(1)+' dBFS');
+}
 const UI={elapsed:$('vElapsed'), dens:$('vDensity'), meter:$('mDensity'), tonic:$('vTonic'), live:[]};
 function frame(now){
   requestAnimationFrame(frame);
@@ -2042,6 +2065,7 @@ function frame(now){
   lastPaint=now;
   if(now-lastPerf>=1000 && S.started){
     lastPerf=now;
+    sampleMaster39();
     const errs=Object.entries(S.errs||{}).map(([k,v])=>k+':'+v.n).join(' / ')||'なし';
     setText($('perfStatus'),'予約遅延(5ms超): '+PERF.late+' / '+PERF.steps+'  最大 '+(PERF.maxLate*1000).toFixed(1)+'ms  エラー: '+errs+'  再生成: '+(S.refreshes||0));
   }
